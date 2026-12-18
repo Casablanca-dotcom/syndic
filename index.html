@@ -5,6 +5,8 @@
 <title>تسيير السانديك</title>
 <meta name="claude:search" content="تطبيق عربي لتسيير سانديك عدة عمارات (syndic de copropriété)، مع اختيار العمارة من قائمة وقفل الأداءات بكود سري، وتصدير تقرير شهري PDF، وصور للفواتير، وحفظ سحابي مع نسخة احتياطية، ولوحة مجمع تجمع عدة موبلات (immeubles). يسجل الشقق والملاك والواجبات الشهرية والأداءات والمصاريف، ويحسب الرصيد والمتأخرات. شبيه بجدول متابعة اشتراكات الملاك.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b5e8c">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f3f6f8;--card:#fff;--ink:#14263a;--mute:#6a7b8c;--line:#dde4ea;--acc:#1b5e8c;--acc-t:#fff;--ok:#1d7a4d;--okbg:#dff3e8;--bad:#b3392f;--badbg:#fbe4e1;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -345,6 +347,13 @@ document.body.addEventListener('click',e=>{const t=e.target;
   if(d[0]==='a'){S.apts=S.apts.filter(a=>a.id!==id);Object.keys(S.pay).forEach(k=>{if(k.startsWith(id+'|'))delete S.pay[k]})}else DB.gexp=(DB.gexp||[]).filter(x=>x.id!==id);
   save();all()}else{t.dataset.arm=t.dataset.del;t.textContent='تأكيد؟'}}});
 rSel();all();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
