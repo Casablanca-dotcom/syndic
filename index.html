@@ -38,6 +38,12 @@ td.n{text-align:right;position:sticky;right:0;background:var(--card);padding-inl
 .m.l{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
 .hide{display:none}
 .m:disabled{opacity:.75}
+.exp-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.cam-btn{border:1px solid var(--acc);background:var(--card);color:var(--acc);border-radius:8px;padding:7px 12px;font:700 14px Tajawal,sans-serif;white-space:nowrap}
+.cam-box{position:fixed;inset:0;z-index:90;background:#000;display:none;flex-direction:column;justify-content:space-between;padding:16px}
+.cam-box video{width:100%;max-height:75vh;object-fit:contain;border-radius:10px;background:#111}
+.cam-bar{display:flex;gap:10px}
+body.cam-focus nav,body.cam-focus #bsel,body.cam-focus #b-add,body.cam-focus #b-del,body.cam-focus #bn,body.cam-focus #trial{display:none!important}
 </style>
 </head>
 <body>
@@ -68,7 +74,11 @@ td.n{text-align:right;position:sticky;right:0;background:var(--card);padding-inl
 </section>
 
 <section id="v-exp" class="hide">
- <p class="mute" style="margin:0 0 8px">مصاريف المجمع كامل (مشتركة بين جميع الموبلات).</p>
+ <div class="exp-hdr">
+  <p class="mute" style="margin:0">مصاريف المجمع كامل (مشتركة بين جميع الموبلات).</p>
+  <button class="cam-btn" id="hdr-cam" type="button">📷 تصوير الفاتورة</button>
+ </div>
+ <input type="file" accept="image/*" capture="environment" id="e-cam" class="hide">
  <div class="card">
   <input id="e-what" placeholder="البيان (كهرباء، نظافة، مصعد...)">
   <div class="g2"><input id="e-amt" type="number" inputmode="numeric" placeholder="المبلغ (درهم)"><input id="e-date" type="date"></div>
@@ -80,6 +90,14 @@ td.n{text-align:right;position:sticky;right:0;background:var(--card);padding-inl
 </section>
 
 <div id="lockov" style="display:none;position:fixed;inset:0;z-index:60;background:var(--bg);flex-direction:column;justify-content:center;padding:24px;gap:10px;max-width:640px;margin-inline:auto"><h1>انتهات النسخة التجريبية</h1><p class="mute">دازو 6 أشهر على التجربة. معلوماتك محفوظة وما ضاعتش. دخل كود التفعيل باش تكمل.</p><input id="lic-in" placeholder="كود التفعيل"><button class="btn" id="lic-go">تفعيل</button><div class="mute" id="lic-msg"></div><button class="btn" id="lic-bk" style="background:var(--line);color:var(--ink)">تحميل نسخة احتياطية من معلوماتي</button></div>
+
+<div class="cam-box" id="cam-ov">
+ <video id="cam-vid" autoplay playsinline muted></video>
+ <div class="cam-bar">
+  <button class="btn" id="cam-snap" type="button">التقاط</button>
+  <button class="btn" id="cam-close" type="button" style="background:#444;color:#fff">إغلاق</button>
+ </div>
+</div>
 
 <nav id="nav">
  <button data-v="sum" class="on">الملخص</button>
@@ -102,6 +120,8 @@ const dh=n=>Math.round(n).toLocaleString('ar-MA')+' درهم';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const M=['ينا','فبر','مار','أبر','ماي','يون','يول','غشت','شتن','أكت','نون','دجن'];
 const now=new Date();let Y=now.getFullYear();
+const feeOf=a=>Number(a.fee)||0;
+
 $('bn').oninput=()=>{S.name=$('bn').textContent.trim()||'موبل';save();$('bsel').options[$('bsel').selectedIndex].textContent=S.name};
 function rSel(){$('bsel').innerHTML=DB.bs.map(b=>`<option value="${b.id}" ${b.id===S.id?'selected':''}>${esc(b.name)}</option>`).join('');$('bn').textContent=S.name;$('gn').textContent=DB.gname||'GH14';$('b-del').style.display=DB.bs.length>1?'':'none'}
 function pick(id){DB.cur=id;S=DB.bs.find(b=>b.id===id);save();rSel();all()}
@@ -111,11 +131,27 @@ $('b-del').onclick=e=>{const b=e.target;if(b.dataset.arm){const gid=S.id;DB.bs=D
 
 function due(y){return y<now.getFullYear()?12:y>now.getFullYear()?0:now.getMonth()+1}
 function paidMonths(a,y){let c=0;for(let m=0;m<12;m++)if(S.pay[a.id+'|'+y+'|'+m])c++;return c}
-function totals(){let got=0,late=0;
- S.apts.forEach(a=>{Object.keys(S.pay).forEach(k=>{if(k.startsWith(a.id+'|'))got+=a.fee});
-  for(let m=0;m<due(Y);m++)if(!S.pay[a.id+'|'+Y+'|'+m])late+=a.fee});
- let ga=0;DB.bs.forEach(b=>b.apts.forEach(a=>{Object.keys(b.pay).forEach(k=>{if(k.startsWith(a.id+'|'))ga+=a.fee})}));
- const sp=(DB.gexp||[]).reduce((s,e)=>s+e.amt,0);return{got,late,sp,bal:ga-sp}}
+function totals(){
+ let got=0,late=0;
+ S.apts.forEach(a=>{
+  const f=feeOf(a);
+  Object.keys(S.pay).forEach(k=>{
+   const [aid]=k.split('|');
+   if(Number(aid)===a.id)got+=f;
+  });
+  for(let m=0;m<due(Y);m++)if(!S.pay[a.id+'|'+Y+'|'+m])late+=f;
+ });
+ let ga=0;
+ DB.bs.forEach(b=>b.apts.forEach(a=>{
+  const f=feeOf(a);
+  Object.keys(b.pay).forEach(k=>{
+   const [aid]=k.split('|');
+   if(Number(aid)===a.id)ga+=f;
+  });
+ }));
+ const sp=(DB.gexp||[]).reduce((s,e)=>s+(Number(e.amt)||0),0);
+ return{got,late,sp,bal:ga-sp};
+}
 
 function rSum(){const t=totals();
  $('v-sum').innerHTML=`<div class="card"><div class="mute">رصيد صندوق المجمع (كل السنوات)</div><p class="big ${t.bal<0?'bad':'ok'}">${dh(t.bal)}</p></div>
@@ -123,9 +159,9 @@ function rSum(){const t=totals();
  ${(()=>{const st=stat(S,now.getMonth());return `<div class="card"><div class="mute">الأداءات</div><div class="row"><span>هاد الشهر (${MN[now.getMonth()]})</span><b>${dh(st.got)} · ${st.pn}/${st.n}</b></div><div class="row"><span>فسنة ${Y}</span><b>${dh(st.yg)}</b></div></div>`})()}
  <div class="card"><div class="mute">المتأخرات في ${Y}</div><p class="big bad" style="font-size:22px">${dh(t.late)}</p>
  ${S.apts.map(a=>{let l=0;for(let m=0;m<due(Y);m++)if(!S.pay[a.id+'|'+Y+'|'+m])l++;
-  return l?`<div class="row"><span>شقة ${esc(a.no)} — ${esc(a.name)}</span><span class="bad">${l} شهر · ${dh(l*a.fee)}</span></div>`:''}).join('')||'<p class="mute">زيد الشقق باش تبدا المتابعة.</p>'}</div>${backCard()}`}
+  return l?`<div class="row"><span>شقة ${esc(a.no)} — ${esc(a.name)}</span><span class="bad">${l} شهر · ${dh(l*feeOf(a))}</span></div>`:''}).join('')||'<p class="mute">زيد الشقق باش تبدا المتابعة.</p>'}</div>${backCard()}`}
 
-function rApt(){$('a-list').innerHTML=S.apts.length?S.apts.map(a=>EID===a.id?`<div class="row" style="display:block"><div class="g2"><input id="ed-no" value="${esc(a.no)}"><input id="ed-fee" type="number" value="${a.fee}"></div><input id="ed-name" value="${esc(a.name)}"><input id="ed-tel" value="${esc(a.tel||'')}" placeholder="الهاتف"><div class="g2"><button class="btn" data-save="${a.id}">حفظ</button><button class="btn" style="background:var(--line);color:var(--ink)" data-cancel="1">إلغاء</button></div></div>`:`<div class="row"><div><b>شقة ${esc(a.no)}</b> — ${esc(a.name)}<div class="mute">${dh(a.fee)} / شهر ${a.tel?'· '+esc(a.tel):''}</div></div><span><button class="x" data-edit="${a.id}">تعديل</button> <button class="x" data-del="a${a.id}">حذف</button></span></div>`).join(''):'<p class="mute">ما كاين حتى شقة. زيد الأولى من الفوق.</p>'}
+function rApt(){$('a-list').innerHTML=S.apts.length?S.apts.map(a=>EID===a.id?`<div class="row" style="display:block"><div class="g2"><input id="ed-no" value="${esc(a.no)}"><input id="ed-fee" type="number" value="${feeOf(a)}"></div><input id="ed-name" value="${esc(a.name)}"><input id="ed-tel" value="${esc(a.tel||'')}" placeholder="الهاتف"><div class="g2"><button class="btn" data-save="${a.id}">حفظ</button><button class="btn" style="background:var(--line);color:var(--ink)" data-cancel="1">إلغاء</button></div></div>`:`<div class="row"><div><b>شقة ${esc(a.no)}</b> — ${esc(a.name)}<div class="mute">${dh(feeOf(a))} / شهر ${a.tel?'· '+esc(a.tel):''}</div></div><span><button class="x" data-edit="${a.id}">تعديل</button> <button class="x" data-del="a${a.id}">حذف</button></span></div>`).join(''):'<p class="mute">ما كاين حتى شقة. زيد الأولى من الفوق.</p>'}
 
 function rPay(){
  let ys=new Set([now.getFullYear()-1,now.getFullYear(),now.getFullYear()+1]);
@@ -146,7 +182,7 @@ $('lock').onclick=e=>{const id=e.target.id,v=($('pin')||{}).value||'';
  if(id==='pin-open'){if(hs(v)===DB.pin){unl=true;rPay()}else{$('pin').value='';$('pin').placeholder='الكود غالط، عاود'}}
  if(id==='pin-lock'){unl=false;rPay()}
  if(id==='pin-off'){delete DB.pin;save();rPay()}};
-function rExp(){$('e-list').innerHTML=(DB.gexp||[]).length?(DB.gexp||[]).slice().sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="row"><div style="display:flex;gap:10px;align-items:center">${e.img?`<img ${e.img[0]==='L'?`data-loc="${esc(e.img)}"`:`src="/_blob/${esc(e.img)}"`} data-big="${esc(e.img)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px">`:''}<div><b>${esc(e.what)}</b><div class="mute">${esc(e.date)}</div></div></div><div><span class="bad">${dh(e.amt)}</span> <button class="x" data-del="e${e.id}">حذف</button></div></div>`).join(''):'<p class="mute">ما سجلتي حتى مصروف.</p>'}
+function rExp(){$('e-list').innerHTML=(DB.gexp||[]).length?(DB.gexp||[]).slice().sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="row"><div style="display:flex;gap:10px;align-items:center">${e.img?`<img ${e.img[0]==='L'?`data-loc="${esc(e.img)}"`:`src="/_blob/${esc(e.img)}"`} data-big="${esc(e.img)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px">`:''}<div><b>${esc(e.what)}</b><div class="mute">${esc(e.date)}</div></div></div><div><span class="bad">${dh(Number(e.amt)||0)}</span> <button class="x" data-del="e${e.id}">حذف</button></div></div>`).join(''):'<p class="mute">ما سجلتي حتى مصروف.</p>'}
 
 const MN=['يناير','فبراير','مارس','أبريل','ماي','يونيو','يوليوز','غشت','شتنبر','أكتوبر','نونبر','دجنبر'];
 let DL=null,RM=now.getMonth();
@@ -201,10 +237,10 @@ async function mkReport(m,b0,raw){
  const rw=(a,b,c2,d,e,w,col)=>{T(a,R,'right',fs,w);T(b,R-110,'right',fs,w);T(c2,590,'center',fs,w);T(d,400,'center',fs,w);T(e,P,'left',fs,w,col);ln(Math.round(rh*.3));y+=rh};
  rw('الشقة','المالك','الواجب','الحالة','متأخرات سابقة',700);
  let got=0,ex=0,arr=0,np_=0;
- B.apts.forEach(a=>{const paid=!!B.pay[a.id+'|'+Y+'|'+m];let late=0;
+ B.apts.forEach(a=>{const f=feeOf(a);const paid=!!B.pay[a.id+'|'+Y+'|'+m];let late=0;
   for(let k=0;k<=Math.min(m-1,dm-1);k++)if(!B.pay[a.id+'|'+Y+'|'+k])late++;
-  if(paid){got+=a.fee;np_++}arr+=(late+(!paid&&m<dm?1:0))*a.fee;ex+=a.fee;
-  rw(a.no,a.name,dh(a.fee),paid?'خالص':m<dm?'غير خالص':'لم يحن بعد',late?`${late} شهر · ${dh(late*a.fee)}`:'—',400,late?bad:null);
+  if(paid){got+=f;np_++}arr+=(late+(!paid&&m<dm?1:0))*f;ex+=f;
+  rw(a.no,a.name,dh(f),paid?'خالص':m<dm?'غير خالص':'لم يحن بعد',late?`${late} شهر · ${dh(late*f)}`:'—',400,late?bad:null);
   });
  y+=34;
  const sm=(l,v,col)=>{T(l,R,'right',26,500);T(v,P,'left',26,700,col);y+=44};
@@ -248,13 +284,18 @@ function seedOnce(){if(DB.seeded)return;
  DB.seeded=1;if(!DB.bs.some(b=>b.id===DB.cur))DB.cur=DB.bs[0].id;S=DB.bs.find(b=>b.id===DB.cur);allDirty=true;save();rSel();all()}
 let EID=0,GM=now.getMonth();
 $('gn').oninput=()=>{DB.gname=$('gn').textContent.trim()||'GH14';save()};
-function stat(b,m){const dm=due(Y);let got=0,pn=0,late=0;
- b.apts.forEach(a=>{if(b.pay[a.id+'|'+Y+'|'+m]){got+=a.fee;pn++}
-  for(let k=0;k<=Math.min(m,dm-1);k++)if(!b.pay[a.id+'|'+Y+'|'+k])late+=a.fee});
- const pre=Y+'-'+String(m+1).padStart(2,'0'),sp=0;
- let yg=0;b.apts.forEach(a=>{for(let k=0;k<12;k++)if(b.pay[a.id+'|'+Y+'|'+k])yg+=a.fee});const ys=0;
- return{n:b.apts.length,pn,got,sp,late,yg,ys}}
-function gAll(m){const rows=DB.bs.map(b=>({name:b.name,id:b.id,...stat(b,m)})),t={n:0,pn:0,got:0,sp:0,late:0,yg:0,ys:0};rows.forEach(r=>{for(const k in t)t[k]+=r[k]});const G=DB.gexp||[],pre=Y+'-'+String(m+1).padStart(2,'0');t.sp=G.filter(e=>(e.date||'').startsWith(pre)).reduce((s,e)=>s+e.amt,0);t.ys=G.filter(e=>(e.date||'').startsWith(Y+'-')).reduce((s,e)=>s+e.amt,0);return{rows,t}}
+function stat(b,m){
+ const dm=due(Y);
+ let got=0,pn=0,late=0,yg=0;
+ b.apts.forEach(a=>{
+  const f=feeOf(a);
+  if(b.pay[a.id+'|'+Y+'|'+m]){got+=f;pn++;}
+  for(let k=0;k<=Math.min(m,dm-1);k++)if(!b.pay[a.id+'|'+Y+'|'+k])late+=f;
+  for(let k=0;k<12;k++)if(b.pay[a.id+'|'+Y+'|'+k])yg+=f;
+ });
+ return{n:b.apts.length,pn,got,sp:0,late,yg,ys:0};
+}
+function gAll(m){const rows=DB.bs.map(b=>({name:b.name,id:b.id,...stat(b,m)})),t={n:0,pn:0,got:0,sp:0,late:0,yg:0,ys:0};rows.forEach(r=>{for(const k in t)t[k]+=r[k]});const G=DB.gexp||[],pre=Y+'-'+String(m+1).padStart(2,'0');t.sp=G.filter(e=>(e.date||'').startsWith(pre)).reduce((s,e)=>s+(Number(e.amt)||0),0);t.ys=G.filter(e=>(e.date||'').startsWith(Y+'-')).reduce((s,e)=>s+(Number(e.amt)||0),0);return{rows,t}}
 function rGrp(){const {rows,t}=gAll(GM);
  $('v-grp').innerHTML=`<div class="card"><b>المجمع ${esc(DB.gname||'GH14')}</b> — ${DB.bs.length} موبل · ${t.n} شقة<div class="g2" style="margin-top:8px"><select id="gy">${[Y-1,Y,Y+1].map(y=>`<option ${y===Y?'selected':''}>${y}</option>`).join('')}</select><select id="gm">${MN.map((n,i)=>`<option value="${i}" ${i===GM?'selected':''}>${n}</option>`).join('')}</select></div></div>
 <div class="g2"><div class="card"><div class="mute">مداخيل ${MN[GM]} ${Y}</div><b class="ok">${dh(t.got)}</b></div><div class="card"><div class="mute">مصاريف ${MN[GM]} ${Y}</div><b class="bad">${dh(t.sp)}</b></div></div>
@@ -286,8 +327,8 @@ async function mkGroup(m,raw){
  T('مصاريف المجمع فـ '+MN[m],R,'right',28,700);y+=14;ln();y+=40;
  if(!G.length){T('ما كاين حتى مصروف فهاد الشهر.',R,'right',24,400,mu);y+=40}
  else{const av=Math.max(1,Math.floor((H-P-60-y)/44)),sh=G.length>av?av-1:G.length;
-  G.slice(0,sh).forEach(e=>{T(e.what,R,'right',24);T(e.date,620,'center',22,400,mu);T(dh(e.amt),P,'left',24,600);y+=44});
-  if(G.length>sh){const rest=G.slice(sh);T(`و ${rest.length} مصاريف أخرى`,R,'right',24,400,mu);T(dh(rest.reduce((s,e)=>s+e.amt,0)),P,'left',24,600);y+=44}}
+  G.slice(0,sh).forEach(e=>{T(e.what,R,'right',24);T(e.date,620,'center',22,400,mu);T(dh(Number(e.amt)||0),P,'left',24,600);y+=44});
+  if(G.length>sh){const rest=G.slice(sh);T(`و ${rest.length} مصاريف أخرى`,R,'right',24,400,mu);T(dh(rest.reduce((s,e)=>s+(Number(e.amt)||0),0)),P,'left',24,600);y+=44}}
  y=H-50;T('صدر بتاريخ '+new Date().toISOString().slice(0,10),R,'right',20,400,mu);
  const b=atob(c.toDataURL('image/jpeg',.9).split(',')[1]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return raw?[{data:u,w:W,h:H}]:mkPdf([{data:u,w:W,h:H}])}
 document.body.addEventListener('change',e=>{const i=e.target.id;if(i==='gy'){Y=+e.target.value;all()}if(i==='gm'){GM=+e.target.value;rGrp()}});
@@ -324,14 +365,55 @@ function setPimg(b){PIMG=b;const p=$('e-prev');if(!b){p.innerHTML='';return}p.in
 $('gal-go').onclick=()=>$('e-img').click();
 ['e-img'].forEach(id=>{$(id).onchange=async()=>{const f=$(id).files[0];$(id).value='';if(f)try{setPimg(await shrink(f))}catch(e){$('e-msg').textContent='ما قدرناش نقراو الصورة.'}}});
 document.body.addEventListener('click',e=>{if(e.target.id==='prev-x')setPimg(null)});
+
+let camStream=null;
+function stopCam(){
+ if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}
+ $('cam-ov').style.display='none';
+ document.body.classList.remove('cam-focus');
+}
+async function openInvoiceCam(){
+ if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+  try{
+   camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   $('cam-vid').srcObject=camStream;
+   $('cam-ov').style.display='flex';
+   document.body.classList.add('cam-focus');
+   return;
+  }catch(e){}
+ }
+ $('e-cam').click();
+}
+$('hdr-cam').onclick=openInvoiceCam;
+$('cam-close').onclick=stopCam;
+$('cam-snap').onclick=async()=>{
+ const v=$('cam-vid');
+ if(!v.videoWidth)return;
+ const c=document.createElement('canvas');
+ c.width=v.videoWidth;c.height=v.videoHeight;
+ c.getContext('2d').drawImage(v,0,0);
+ c.toBlob(async b=>{
+  if(!b)return;
+  try{setPimg(await shrink(new File([b],'facture.jpg',{type:'image/jpeg'})));beep(980,.08)}catch(e){$('e-msg').textContent='ما قدرناش نعالجو الصورة.'}
+  stopCam();
+ },'image/jpeg',.85);
+};
+$('e-cam').onchange=async()=>{
+ const f=$('e-cam').files[0];$('e-cam').value='';
+ if(f)try{setPimg(await shrink(f))}catch(e){$('e-msg').textContent='ما قدرناش نقراو الصورة.'}
+};
+
 function migrateExp(){if(!DB.gexp){DB.gexp=[];DB.bs.forEach(b=>{(b.exp||[]).forEach(e=>DB.gexp.push(e));b.exp=[]});allDirty=true;save()}}
 function all(){rSum();rGrp();rApt();rPay();rExp();rTrial();locImgs()}
-$('nav').onclick=e=>{const v=e.target.dataset.v;if(!v)return;
+$('nav').onclick=e=>{
+ const v=e.target.dataset.v;if(!v)return;
+ stopCam();
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b===e.target));
- ['sum','grp','apt','pay','exp'].forEach(k=>$('v-'+k).classList.toggle('hide',k!==v));all()};
+ ['sum','grp','apt','pay','exp'].forEach(k=>$('v-'+k).classList.toggle('hide',k!==v));all();
+};
 $('yr').onchange=e=>{Y=+e.target.value;all()};
 $('a-add').onclick=()=>{const no=$('a-no').value.trim(),name=$('a-name').value.trim(),fee=+$('a-fee').value;
- if(!no||!name||!fee){alert&&0;$('a-no').placeholder='دخل رقم الشقة، الاسم والواجب';return}
+ if(!no||!name||!fee){$('a-no').placeholder='دخل رقم الشقة، الاسم والواجب';return}
  S.apts.push({id:Date.now(),no,name,fee,tel:$('a-tel').value.trim()});
  ['a-no','a-name','a-fee','a-tel'].forEach(i=>$(i).value='');save();all()};
 $('e-date').value=now.toISOString().slice(0,10);
